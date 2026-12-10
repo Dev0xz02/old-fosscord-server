@@ -1,5 +1,5 @@
 import { Request, Response, Router } from "express";
-import { emitEvent, getPermission, Guild, GuildUpdateEvent, handleFile, Member } from "@fosscord/util";
+import { Channel, ChannelType, emitEvent, getPermission, Guild, GuildUpdateEvent, handleFile, Member } from "@fosscord/util";
 import { HTTPError } from "lambert-server";
 import { route } from "@fosscord/api";
 import "missing-native-js-functions";
@@ -7,7 +7,8 @@ import { GuildCreateSchema } from "../index";
 
 const router = Router();
 
-export interface GuildUpdateSchema extends Omit<GuildCreateSchema, "channels"> {
+export interface GuildUpdateSchema extends Omit<GuildCreateSchema, "channels" | "name" | "public_updates_channel_id" | "rules_channel_id"> {
+	name?: string;
 	banner?: string | null;
 	splash?: string | null;
 	description?: string;
@@ -16,7 +17,8 @@ export interface GuildUpdateSchema extends Omit<GuildCreateSchema, "channels"> {
 	default_message_notifications?: number;
 	system_channel_flags?: number;
 	explicit_content_filter?: number;
-	public_updates_channel_id?: string;
+	public_updates_channel_id?: string | null;
+	rules_channel_id?: string | null;
 	afk_timeout?: number;
 	afk_channel_id?: string;
 	preferred_locale?: string;
@@ -38,6 +40,8 @@ router.get("/", route({}), async (req: Request, res: Response) => {
 });
 
 router.patch("/", route({ body: "GuildUpdateSchema", permission: "MANAGE_GUILD" }), async (req: Request, res: Response) => {
+	console.log("RECEIVED PATCH BODY:", req.body);
+
 	const body = req.body as GuildUpdateSchema;
 	const { guild_id } = req.params;
 	// TODO: guild update check image
@@ -50,16 +54,70 @@ router.patch("/", route({ body: "GuildUpdateSchema", permission: "MANAGE_GUILD" 
 		where: { id: guild_id },
 		relations: ["emojis", "roles", "stickers"]
 	});
+
+	if (body.rules_channel_id === "1") {
+		const channel = await Channel.createChannel(
+			{ name: "rules", type: ChannelType.GUILD_TEXT, guild_id },
+			req.user_id
+		);
+
+		body.rules_channel_id = channel.id;
+	}
+
+	if (body.public_updates_channel_id === "1") {
+		const channel = await Channel.createChannel(
+			{
+				name: "moderator-only",
+				type: ChannelType.GUILD_TEXT,
+				guild_id,
+				permission_overwrites: [
+					{
+						id: guild_id,
+						type: 0,
+						allow: "0",
+						deny: "1024"
+					}
+				]
+			},
+			req.user_id
+		);
+		body.public_updates_channel_id = channel.id;
+	}
+
+	const disablingCommunity = Array.isArray(body.features) && !body.features.includes("COMMUNITY");
+
 	// TODO: check if body ids are valid
 	guild.assign(body);
 
+	if (disablingCommunity) {
+		guild.rules_channel_id = null as any;
+		guild.public_updates_channel_id = null as any;
+	} else {
+		if ("rules_channel_id" in body) guild.rules_channel_id = body.rules_channel_id as any;
+		if ("public_updates_channel_id" in body) guild.public_updates_channel_id = body.public_updates_channel_id as any;
+	}
+
+	if ("afk_channel_id" in body) guild.afk_channel_id = body.afk_channel_id as any;
+	if ("system_channel_id" in body) guild.system_channel_id = body.system_channel_id as any;
+
 	const data = guild.toJSON();
+	
 	// TODO: guild hashes
 	// TODO: fix vanity_url_code, template_id
 	delete data.vanity_url_code;
 	delete data.template_id;
 
-	await Promise.all([guild.save(), emitEvent({ event: "GUILD_UPDATE", data, guild_id } as GuildUpdateEvent)]);
+	if (disablingCommunity) {
+		data.rules_channel_id = null;
+		data.public_updates_channel_id = null;
+	}
+
+	if (disablingCommunity) {
+		await Guild.update({ id: guild_id }, { rules_channel_id: null as any, public_updates_channel_id: null as any });
+	}
+
+	await guild.save();
+	await emitEvent({ event: "GUILD_UPDATE", data, guild_id } as GuildUpdateEvent);
 
 	return res.json(data);
 });

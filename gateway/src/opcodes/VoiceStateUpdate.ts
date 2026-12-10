@@ -1,5 +1,42 @@
 import { VoiceStateUpdateSchema } from "../schema/VoiceStateUpdateSchema";
 import { Payload, WebSocket } from "@fosscord/gateway";
+import { check } from "./instanceOf";
+import {
+	emitEvent,
+	VoiceState,
+	VoiceStateUpdateEvent,
+} from "@fosscord/util";
+
+export async function onVoiceStateUpdate(this: WebSocket, data: Payload) {
+	check.call(this, VoiceStateUpdateSchema, data.d);
+	const body = data.d as VoiceStateUpdateSchema;
+
+	// Voice chat (WebRTC/SFU) is not supported on this instance.
+	// Clear any lingering voice state from the database:
+	await VoiceState.delete({ user_id: this.user_id }).catch(() => { });
+
+	// Immediately inform the client they are disconnected:
+	await emitEvent({
+		event: "VOICE_STATE_UPDATE",
+		data: {
+			guild_id: body.guild_id,
+			channel_id: null,
+			user_id: this.user_id,
+			session_id: this.session_id,
+			deaf: false,
+			mute: false,
+			self_deaf: false,
+			self_mute: false,
+			self_video: false,
+			suppress: false
+		},
+		guild_id: body.guild_id || undefined,
+		user_id: this.user_id
+	} as unknown as VoiceStateUpdateEvent);
+}
+
+/*import { VoiceStateUpdateSchema } from "../schema/VoiceStateUpdateSchema";
+import { Payload, WebSocket } from "@fosscord/gateway";
 import { genVoiceToken } from "../util/SessionUtils";
 import { check } from "./instanceOf";
 import {
@@ -107,4 +144,4 @@ export async function onVoiceStateUpdate(this: WebSocket, data: Payload) {
 			guild_id: voiceState.guild_id,
 		} as VoiceServerUpdateEvent);
 	}
-}
+}*/

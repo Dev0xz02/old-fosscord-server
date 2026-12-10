@@ -110,7 +110,7 @@ router.patch("/:role_id", route({ body: "RoleModifySchema", permission: "MANAGE_
 	const { role_id, guild_id } = req.params;
 	const body = req.body as RoleModifySchema;
 
-	if (body.icon) body.icon = await handleFile(`/role-icons/${role_id}`, body.icon as string); 
+	if (body.icon) body.icon = await handleFile(`/role-icons/${role_id}`, body.icon as string);
 
 	const role = new Role({
 		...body,
@@ -159,6 +159,33 @@ router.patch("/", route({ body: "RolePositionUpdateSchema" }), async (req: Reque
 	);
 
 	res.json(roles);
+});
+
+router.patch("/:role_id/members", route({ permission: "MANAGE_ROLES" }), async (req: Request, res: Response) => {
+	const { guild_id, role_id } = req.params;
+	const { member_ids } = req.body;
+
+	if (Array.isArray(member_ids)) {
+		await Promise.all(member_ids.map((id: string) => Member.addRole(id, guild_id, role_id)));
+	}
+
+	res.sendStatus(204);
+});
+
+router.put("/:role_id/members/:member_id", route({ permission: "MANAGE_ROLES" }), async (req: Request, res: Response) => {
+	const { guild_id, role_id, member_id } = req.params;
+
+	await Member.addRole(member_id, guild_id, role_id);
+
+	res.sendStatus(204);
+});
+
+router.delete("/:role_id/members/:member_id", route({ permission: "MANAGE_ROLES" }), async (req: Request, res: Response) => {
+	const { guild_id, role_id, member_id } = req.params;
+
+	await Member.removeRole(member_id, guild_id, role_id);
+
+	res.sendStatus(204);
 });
 
 export default router;

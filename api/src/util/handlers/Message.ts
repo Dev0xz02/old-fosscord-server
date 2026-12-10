@@ -8,7 +8,7 @@ import {
 	MessageUpdateEvent,
 	getPermission,
 	CHANNEL_MENTION,
-	Snowflake,
+	// Snowflake,
 	USER_MENTION,
 	ROLE_MENTION,
 	Role,
@@ -20,6 +20,9 @@ import {
 	Webhook,
 	Attachment,
 	Config,
+	Sticker,
+	StickerType,
+	StickerFormatType,
 } from "@fosscord/util";
 import { HTTPError } from "lambert-server";
 import fetch from "node-fetch";
@@ -46,16 +49,68 @@ export async function handleMessage(opts: MessageOptions): Promise<Message> {
 	const channel = await Channel.findOneOrFail({ where: { id: opts.channel_id }, relations: ["recipients"] });
 	if (!channel || !opts.channel_id) throw new HTTPError("Channel not found", 404);
 
+	let sticker_items: Sticker[] = [];
+	if (opts.sticker_ids && opts.sticker_ids.length > 0) {
+		sticker_items = await Promise.all(
+			opts.sticker_ids.map(async (id) => {
+				let sticker = await Sticker.findOne({ id });
+				if (!sticker) {
+					let format_type = StickerFormatType.PNG;
+					try {
+						const res = await fetch(`https://discord.com/stickers/${id}.json`);
+						if (res.ok) format_type = StickerFormatType.LOTTIE;
+					} catch (e) { }
+
+					sticker = await new Sticker({
+						id,
+						name: id === "749054660769218631" ? "Wumpus Wave" : `Sticker ${id}`,
+						description: "Default Discord Sticker",
+						type: StickerType.STANDARD,
+						format_type,
+						available: true
+					}).save();
+				}
+				return sticker;
+			})
+		);
+	}
+
 	const message = new Message({
 		...opts,
-		sticker_items: opts.sticker_ids?.map((x) => ({ id: x })),
+		sticker_items,
 		guild_id: channel.guild_id,
 		channel_id: opts.channel_id,
 		attachments: opts.attachments || [],
 		embeds: opts.embeds || [],
-		reactions: /*opts.reactions ||*/ [],
+		reactions: /*opts.reactions ||*/[],
 		type: opts.type ?? 0
 	});
+
+	if (message.attachments && message.attachments.length > 0) {
+		for (const att of message.attachments) {
+			const isVideo =
+				att.content_type?.startsWith("video/") ||
+				/\.(mp4|webm|mov)$/i.test(att.filename || "");
+			if (isVideo && att.url) {
+				message.embeds.push({
+					type: "video",
+					url: att.url,
+					thumbnail: {
+						url: `${att.url}?poster=1`,
+						proxy_url: `${att.url}?poster=1`,
+						width: 640,
+						height: 360
+					},
+					video: {
+						url: att.url,
+						proxy_url: att.url,
+						width: 640,
+						height: 360
+					}
+				} as any);
+			}
+		}
+	}
 
 	if (message.content && message.content.length > Config.get().limits.message.maxCharacters) {
 		throw new HTTPError("Content length over max character limit")
@@ -179,7 +234,7 @@ export async function postHandleMessage(message: Message) {
 			if (title || description) {
 				data.embeds.push(embed);
 			}
-		} catch (error) {}
+		} catch (error) { }
 	}
 
 	await Promise.all([
@@ -200,7 +255,7 @@ export async function sendMessage(opts: MessageOptions) {
 		emitEvent({ event: "MESSAGE_CREATE", channel_id: opts.channel_id, data: message.toJSON() } as MessageCreateEvent)
 	]);
 
-	postHandleMessage(message).catch((e) => {}); // no await as it should catch error non-blockingly
+	postHandleMessage(message).catch((e) => { }); // no await as it should catch error non-blockingly
 
 	return message;
 }

@@ -18,21 +18,22 @@ const router = Router();
 const userProjection: (keyof User)[] = ["relationships", ...PublicUserProjection];
 
 router.get("/", route({}), async (req: Request, res: Response) => {
-	const user = await User.findOneOrFail({
-		where: { id: req.user_id },
-		relations: ["relationships", "relationships.to"],
-		select: ["relationships"]
+	const relationships = await Relationship.find({
+		where: { from_id: req.user_id },
+		relations: ["to"]
 	});
 
 	//TODO DTO
-	const related_users = user.relationships.map((r) => {
-		return {
-			id: r.to.id,
-			type: r.type,
-			nickname: null,
-			user: r.to.toPublicUser()
-		};
-	});
+	const related_users = relationships
+		.filter((r) => r.to)
+		.map((r) => {
+			return {
+				id: r.to.id,
+				type: r.type,
+				nickname: null,
+				user: r.to.toPublicUser()
+			};
+		});
 
 	return res.json(related_users);
 });

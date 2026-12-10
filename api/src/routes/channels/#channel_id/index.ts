@@ -5,6 +5,7 @@ import {
 	ChannelType,
 	ChannelUpdateEvent,
 	emitEvent,
+	Guild,
 	Recipient,
 	handleFile
 } from "@fosscord/util";
@@ -38,6 +39,20 @@ router.delete("/", route({ permission: "MANAGE_CHANNELS" }), async (req: Request
 	} else if (channel.type === ChannelType.GROUP_DM) {
 		await Channel.removeRecipientFromChannel(channel, req.user_id);
 	} else {
+		if (channel.guild_id) {
+			const guild = await Guild.findOne({ id: channel.guild_id });
+			if (guild) {
+				const updates: any = {};
+				if (guild.afk_channel_id === channel_id) updates.afk_channel_id = null;
+				if (guild.public_updates_channel_id === channel_id) updates.public_updates_channel_id = null;
+				if (guild.rules_channel_id === channel_id) updates.rules_channel_id = null;
+				if (guild.system_channel_id === channel_id) updates.system_channel_id = null;
+				if (guild.widget_channel_id === channel_id) updates.widget_channel_id = null;
+				if (Object.keys(updates).length > 0) {
+					await Guild.update({ id: guild.id }, updates);
+				}
+			}
+		}
 		await Promise.all([
 			Channel.delete({ id: channel_id }),
 			emitEvent({ event: "CHANNEL_DELETE", data: channel, channel_id } as ChannelDeleteEvent)

@@ -40,7 +40,11 @@ export async function onIdentify(this: WebSocket, data: Payload) {
 	const identify: IdentifySchema = data.d;
 
 	try {
-		const { jwtSecret } = Config.get().security;
+		const config = Config.get();
+		if (!config || !config.security) {
+			return this.close(CLOSECODES.Try_again_later);
+		}
+		const { jwtSecret } = config.security;
 		var { decoded } = await checkToken(identify.token, jwtSecret); // will throw an error if invalid
 	} catch (error) {
 		console.error("invalid token", error);

@@ -92,6 +92,9 @@ export default function TestClient(app: Application) {
 		
 		res.send(fs.readFileSync(path.join(__dirname, "..", "..", "client_test", "developers.html"), { encoding: "utf8" }));
 	});
+	app.get("/store*", (req: Request, res: Response) => {
+        return res.redirect("/channels/@me");
+    });
 	app.get("*", (req: Request, res: Response) => {
 		const { useTestClient } = Config.get().client;
 		res.set("Cache-Control", "public, max-age=" + 60 * 60 * 24);

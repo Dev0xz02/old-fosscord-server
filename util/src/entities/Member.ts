@@ -145,25 +145,26 @@ export class Member extends BaseClassWithoutId {
 			// @ts-ignore
 			Member.findOneOrFail({
 				where: { id: user_id, guild_id },
-				relations: ["user", "roles"], // we don't want to load  the role objects just the ids
-				select: ["index", "roles.id"],
+				relations: ["user", "roles"],
 			}),
 			Role.findOneOrFail({ where: { id: role_id, guild_id }, select: ["id"] }),
 		]);
-		member.roles.push(new Role({ id: role_id }));
 
-		await Promise.all([
-			member.save(),
-			emitEvent({
-				event: "GUILD_MEMBER_UPDATE",
-				data: {
-					guild_id,
-					user: member.user,
-					roles: member.roles.map((x) => x.id),
-				},
+		// Don't duplicate if they already have the role
+		if (!member.roles.some((x) => x.id === role_id)) {
+			member.roles.push(new Role({ id: role_id }));
+			await member.save();
+		}
+
+		await emitEvent({
+			event: "GUILD_MEMBER_UPDATE",
+			data: {
 				guild_id,
-			} as GuildMemberUpdateEvent),
-		]);
+				user: member.user,
+				roles: member.roles.map((x) => x.id),
+			},
+			guild_id,
+		} as GuildMemberUpdateEvent);
 	}
 
 	static async removeRole(user_id: string, guild_id: string, role_id: string) {
@@ -171,12 +172,11 @@ export class Member extends BaseClassWithoutId {
 			// @ts-ignore
 			Member.findOneOrFail({
 				where: { id: user_id, guild_id },
-				relations: ["user", "roles"], // we don't want to load  the role objects just the ids
-				select: ["roles.id", "index"],
+				relations: ["user", "roles"],
 			}),
 			await Role.findOneOrFail({ id: role_id, guild_id }),
 		]);
-		member.roles = member.roles.filter((x) => x.id == role_id);
+		member.roles = member.roles.filter((x) => x.id !== role_id);
 
 		await Promise.all([
 			member.save(),
@@ -245,7 +245,7 @@ export class Member extends BaseClassWithoutId {
 			nick: undefined,
 			roles: [guild_id], // @everyone role
 			joined_at: new Date(),
-			premium_since: (new Date()).getTime(),
+			premium_since: undefined, //(new Date()).getTime(),
 			deaf: false,
 			mute: false,
 			pending: false,

@@ -250,11 +250,11 @@ export class User extends BaseClass {
 			id: Snowflake.generate(),
 			bot: false,
 			system: false,
-			premium_since: new Date(),
+			premium_since: undefined, // new Date(),
 			desktop: false,
 			mobile: false,
-			premium: true,
-			premium_type: 2,
+			premium: false, //true,
+			premium_type: 0, // 2,
 			bio: "",
 			mfa_enabled: false,
 			verified: true,
@@ -362,7 +362,7 @@ export interface UserSettings {
 	show_current_game: boolean;
 	status: "online" | "offline" | "dnd" | "idle" | "invisible";
 	stream_notifications_enabled: boolean;
-	theme: "dark" | "white"; // dark
+	theme: "dark" | "light"; // dark
 	timezone_offset: number; // e.g -60
 }
 

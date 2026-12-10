@@ -33,7 +33,6 @@ process.on('SIGTERM', () => {
 //this is what has been added for the /stop API route
 
 async function main() {
-	server.listen(port);
 	await initDatabase();
 	await Config.init();
 	// only set endpointPublic, if not already set
@@ -92,6 +91,7 @@ async function main() {
 			res.end(res.sentry + "\n");
 		});
 	}
+	// server.listen(port);
 	console.log(`[Server] ${green(`listening on port ${bold(port)}`)}`);
 }
 

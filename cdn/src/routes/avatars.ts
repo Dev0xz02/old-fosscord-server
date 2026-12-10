@@ -4,6 +4,7 @@ import { storage } from "../util/Storage";
 import FileType from "file-type";
 import { HTTPError } from "lambert-server";
 import crypto from "crypto";
+import fetch from "node-fetch";
 import { multer } from "../util/multer";
 
 // TODO: check premium and animated pfp are allowed in the config
@@ -45,7 +46,7 @@ router.post(
 
 		const path = `avatars/${user_id}/${hash}`;
 		const endpoint =
-			Config.get().cdn.endpointPublic || "http://localhost:3003";
+			Config.get().cdn.endpointPublic || "http://localhost:3001";
 
 		await storage.set(path, buffer);
 
@@ -59,15 +60,27 @@ router.post(
 );
 
 router.get("/:user_id", async (req: Request, res: Response) => {
-	var { user_id } = req.params;
-	user_id = user_id.split(".")[0]; // remove .file extension
+	var rawId = req.params.user_id;
+	var user_id = rawId.split(".")[0]; // remove .file extension
 	const path = `avatars/${user_id}`;
 
-	const file = await storage.get(path);
+	var file = await storage.get(path);
+	if (!file && req.baseUrl === "/stickers") {
+		try {
+			const url = rawId.endsWith(".json")
+				? `https://discord.com/stickers/${rawId}`
+				: `https://media.discordapp.net${req.originalUrl}`;
+			const response = await fetch(url);
+			if (response.ok) {
+				file = await response.buffer();
+				await storage.set(path, file);
+			}
+		} catch (e) { }
+	}
 	if (!file) throw new HTTPError("not found", 404);
 	const type = await FileType.fromBuffer(file);
 
-	res.set("Content-Type", type?.mime);
+	res.set("Content-Type", type?.mime || (rawId.endsWith(".json") ? "application/json" : "image/png"));
 	res.set("Cache-Control", "public, max-age=31536000");
 
 	return res.send(file);

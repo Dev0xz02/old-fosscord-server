@@ -26,6 +26,7 @@ export enum OPCODES {
 }
 export enum CLOSECODES {
 	Unknown_error = 4000,
+	Try_again_later = 1013,
 	Unknown_opcode,
 	Decode_error,
 	Not_authenticated,

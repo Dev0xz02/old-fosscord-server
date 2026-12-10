@@ -47,6 +47,11 @@ router.post("/", route({ body: "EmojiCreateSchema", permission: "MANAGE_EMOJIS_A
 	if (emoji_count >= maxEmojis) throw DiscordApiErrors.MAXIMUM_NUMBER_OF_EMOJIS_REACHED.withParams(maxEmojis);
 	if (body.require_colons == null) body.require_colons = true;
 
+	const isAnimated = typeof body.image === "string" && (
+		body.image.startsWith("data:image/gif") ||
+		body.image.includes(";base64,R0lGOD") // GIF magic header in base64
+	);
+
 	const user = await User.findOneOrFail({ id: req.user_id });
 	body.image = (await handleFile(`/emojis/${id}`, body.image)) as string;
 
@@ -56,7 +61,7 @@ router.post("/", route({ body: "EmojiCreateSchema", permission: "MANAGE_EMOJIS_A
 		...body,
 		user: user,
 		managed: false,
-		animated: false, // TODO: Add support animated emojis
+		animated: isAnimated,
 		available: true,
 		roles: []
 	}).save();

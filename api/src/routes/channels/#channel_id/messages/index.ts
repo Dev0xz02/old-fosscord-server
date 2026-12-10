@@ -112,14 +112,27 @@ router.get("/", async (req: Request, res: Response) => {
 
 	return res.json(
 		messages.map((x: any) => {
-			(x.reactions || []).forEach((x: any) => {
-				// @ts-ignore
-				if ((x.user_ids || []).includes(req.user_id)) x.me = true;
-				// @ts-ignore
-				delete x.user_ids;
+			(x.reactions || []).forEach((r: any) => {
+				r.me = (r.user_ids || []).includes(req.user_id);
+				delete r.user_ids;
 			});
 			// @ts-ignore
-			if (!x.author) x.author = { discriminator: "0000", username: "Deleted User", public_flags: "0", avatar: null };
+			if (!x.author) {
+				if (x.webhook) {
+					// @ts-ignore
+					x.author = {
+						id: x.webhook.id,
+						username: x.webhook.name || "Webhook",
+						discriminator: "0000",
+						avatar: x.webhook.avatar || null,
+						bot: true,
+						public_flags: "0"
+					};
+				} else {
+					// @ts-ignore
+					x.author = { discriminator: "0000", username: "Deleted User", public_flags: "0", avatar: null };
+				}
+			}
 			x.attachments?.forEach((y: any) => {
 				// dynamically set attachment proxy_url in case the endpoint changed
 				const uri = y.proxy_url.startsWith("http") ? y.proxy_url : `https://example.org${y.proxy_url}`;
@@ -219,12 +232,14 @@ router.post(
 				})
 			);
 		}
-	
+
 		//Fix for the client bug
 		delete message.member
-		
+
+		await message.save();
+
 		await Promise.all([
-			message.save(),
+			// message.save(),
 			emitEvent({ event: "MESSAGE_CREATE", channel_id: channel_id, data: message } as MessageCreateEvent),
 			message.guild_id ? Member.update({ id: req.user_id, guild_id: message.guild_id }, { last_message_id: message.id }) : null,
 			channel.save()
