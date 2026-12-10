@@ -9,7 +9,7 @@ config();
 import { execSync } from "child_process";
 
 // TODO: add socket event transmission
-let cores = Number(process.env.THREADS) || os.cpus().length;
+let cores = Number(process.env.THREADS) || (!process.env.DATABASE?.includes("://") ? 1 : os.cpus().length);
 
 if (cluster.isMaster) {
 	function getCommitOrFail() {

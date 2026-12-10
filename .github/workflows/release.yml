@@ -1,101 +1,82 @@
-on:
-    workflow_dispatch:
-    push:
-        # Sequence of patterns matched against refs/tags
-        tags:
-            - "v*" # Push events to matching v*, i.e. v1.0, v20.15.10
-
 name: Publish Release
 
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
 jobs:
-    insiders-build:
-        strategy:
-            matrix:
-                os: [windows, macos, ubuntu]
-                include:
-                    - os: windows
-                      file: fosscord-server-windows.exe
-                      package: ""
-                      artifact: fosscord-server-windows.exe
-                    - os: macos
-                      file: fosscord-server.app
-                      package: tar -czf 'fosscord-server-macos.app.tgz' 'fosscord-server.app'
-                      artifact: fosscord-server-macos.app.tgz
-                    - os: ubuntu
-                      file: fosscord
-                      package: chmod +x fosscord && tar -czf 'fosscord-server-linux.tgz' 'fosscord'
-                      artifact: fosscord-server-linux.tgz
-        runs-on: ${{ matrix.os }}-latest
-        steps:
-            - uses: actions/checkout@v2
-            - uses: actions/setup-node@v2
-              env:
-                  MONGOMS_VERSION: 4.4.3
-              with:
-                  node-version: 14
-            - run: |
-                  cd bundle
-                  npm run setup
-                  npx caxa -i . -m 'This_may_take_a_while_to_run_the_first_time_please_wait...' --output '${{matrix.file}}' -- '{{caxa}}/node_modules/.bin/node' '{{caxa}}/dist/bundle/src/start.js'
-                  ${{ matrix.package }}
-            - uses: actions/upload-artifact@v2
-              with:
-                  name: ${{ matrix.artifact }}
-                  path: bundle/${{ matrix.artifact }}
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            file: fosscord-server-windows.exe
+            archive_cmd: ""
+            artifact: fosscord-server-windows.exe
+          - os: macos-latest
+            file: fosscord-server.app
+            archive_cmd: tar -czf fosscord-server-macos.app.tgz fosscord-server.app
+            artifact: fosscord-server-macos.app.tgz
+          - os: ubuntu-latest
+            file: fosscord
+            archive_cmd: chmod +x fosscord && tar -czf fosscord-server-linux.tgz fosscord
+            artifact: fosscord-server-linux.tgz
 
-    release:
-        needs: [insiders-build]
-        runs-on: ubuntu-latest
-        steps:
-            - uses: actions/checkout@v2
-            - uses: actions/download-artifact@v2
-              with:
-                  name: fosscord-server-windows.exe
-            - uses: actions/download-artifact@v2
-              with:
-                  name: fosscord-server-macos.app.tgz
-            - uses: actions/download-artifact@v2
-              with:
-                  name: fosscord-server-linux.tgz
-            - uses: actions/create-release@v1
-              id: create-release
-              env:
-                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              with:
-                  tag_name: v${{ secrets.RELEASE_VERSION }}
-                  release_name: Server v${{ secrets.RELEASE_VERSION }}
-                  draft: false
-                  prerelease: true # TODO: change this to false
-                  body: >
-                      ## Download
+    runs-on: ${{ matrix.os }}
 
-                      - [Windows](https://github.com/fosscord/fosscord-server/releases/download/v${{ secrets.RELEASE_VERSION }}/fosscord-server-windows.exe)
+    steps:
+      - uses: actions/checkout@v4
 
-                      - [MacOS](https://github.com/fosscord/fosscord-server/releases/download/v${{ secrets.RELEASE_VERSION }}/fosscord-server-macos.app.tgz)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 16
 
-                      - [Linux](https://github.com/fosscord/fosscord-server/releases/download/v${{ secrets.RELEASE_VERSION }}/fosscord-server-linux.tgz)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
 
-            - uses: actions/upload-release-asset@v1
-              env:
-                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              with:
-                  upload_url: ${{ steps.create-release.outputs.upload_url }}
-                  asset_path: fosscord-server-windows.exe
-                  asset_name: fosscord-server-windows.exe
-                  asset_content_type: application/vnd.microsoft.portable-executable
-            - uses: actions/upload-release-asset@v1
-              env:
-                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              with:
-                  upload_url: ${{ steps.create-release.outputs.upload_url }}
-                  asset_path: fosscord-server-macos.app.tgz
-                  asset_name: fosscord-server-macos.app.tgz
-                  asset_content_type: application/gzip
-            - uses: actions/upload-release-asset@v1
-              env:
-                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              with:
-                  upload_url: ${{ steps.create-release.outputs.upload_url }}
-                  asset_path: fosscord-server-linux.tgz
-                  asset_name: fosscord-server-linux.tgz
-                  asset_content_type: application/gzip
+      - name: Install & Build Bundle
+        shell: bash
+        run: |
+          cd bundle
+          npm run setup
+          node scripts/build.js clean
+
+      - name: Stage & Package Binary with caxa
+        shell: bash
+        run: |
+          cd bundle
+          rm -rf node_modules/@fosscord _stage
+          mkdir -p _stage
+          cp -r dist node_modules package.json _stage/
+          npx --yes caxa@3 --input _stage --output "${{ matrix.file }}" -- "{{caxa}}/node_modules/.bin/node" "{{caxa}}/dist/bundle/src/start.js"
+          ${{ matrix.archive_cmd }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: bundle/${{ matrix.artifact }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: release-assets
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Server ${{ github.ref_name }}
+          prerelease: true
+          generate_release_notes: true
+          files: release-assets/*
