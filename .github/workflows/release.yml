@@ -15,14 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          - os: windows-2022
             file: fosscord-server-windows.exe
             archive_cmd: ""
             artifact: fosscord-server-windows.exe
-          - os: macos-latest
-            file: fosscord-server.app
-            archive_cmd: tar -czf fosscord-server-macos.app.tgz fosscord-server.app
-            artifact: fosscord-server-macos.app.tgz
           - os: ubuntu-latest
             file: fosscord
             archive_cmd: chmod +x fosscord && tar -czf fosscord-server-linux.tgz fosscord
