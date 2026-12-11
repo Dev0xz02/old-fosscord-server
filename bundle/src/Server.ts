@@ -52,6 +52,22 @@ async function main() {
 				endpointPublic: `ws://localhost:${port}`,
 			}),
 		},
+		...((process.env.WRTC_WS_ENDPOINT || process.env.WRTC_PUBLIC_IP) && {
+			regions: {
+				default: "fosscord",
+				useDefaultAsOptimal: true,
+				available: [
+					{
+						id: "fosscord",
+						name: "Fosscord",
+						endpoint: process.env.WRTC_WS_ENDPOINT || `${process.env.WRTC_PUBLIC_IP}:${webrtcPort}`,
+						vip: false,
+						custom: false,
+						deprecated: false,
+					},
+				],
+			},
+		}),
 		// regions: {
 		// 	default: "fosscord",
 		// 	useDefaultAsOptimal: true,
