@@ -5,6 +5,7 @@ import http from "http";
 import * as Api from "@fosscord/api";
 import * as Gateway from "@fosscord/gateway";
 import { CDNServer } from "@fosscord/cdn";
+import { WebrtcServer } from "@fosscord/webrtc";
 import express from "express";
 import { green, bold, yellow } from "picocolors";
 import { Config, initDatabase } from "@fosscord/util";
@@ -23,6 +24,8 @@ const api = new Api.FosscordServer({ server, port, production, app });
 const cdn = new CDNServer({ server, port, production, app });
 // @ts-ignore
 const gateway = new Gateway.Server({ server, port, production });
+const webrtcPort = Number(process.env.WRTC_WS_PORT) || 3004;
+const webrtc = new WebrtcServer({ port: webrtcPort, production });
 
 //this is what has been added for the /stop API route
 process.on('SIGTERM', () => {
@@ -83,7 +86,7 @@ async function main() {
 		app.use(Sentry.Handlers.requestHandler());
 		app.use(Sentry.Handlers.tracingHandler());
 	}
-	await Promise.all([api.start(), cdn.start(), gateway.start()]);
+	await Promise.all([api.start(), cdn.start(), gateway.start(), webrtc.start()]);
 	if (Config.get().sentry.enabled) {
 		app.use(Sentry.Handlers.errorHandler());
 		app.use(function onError(err: any, req: any, res: any, next: any) {

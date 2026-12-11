@@ -1,42 +1,5 @@
 import { VoiceStateUpdateSchema } from "../schema/VoiceStateUpdateSchema";
 import { Payload, WebSocket } from "@fosscord/gateway";
-import { check } from "./instanceOf";
-import {
-	emitEvent,
-	VoiceState,
-	VoiceStateUpdateEvent,
-} from "@fosscord/util";
-
-export async function onVoiceStateUpdate(this: WebSocket, data: Payload) {
-	check.call(this, VoiceStateUpdateSchema, data.d);
-	const body = data.d as VoiceStateUpdateSchema;
-
-	// Voice chat (WebRTC/SFU) is not supported on this instance.
-	// Clear any lingering voice state from the database:
-	await VoiceState.delete({ user_id: this.user_id }).catch(() => { });
-
-	// Immediately inform the client they are disconnected:
-	await emitEvent({
-		event: "VOICE_STATE_UPDATE",
-		data: {
-			guild_id: body.guild_id,
-			channel_id: null,
-			user_id: this.user_id,
-			session_id: this.session_id,
-			deaf: false,
-			mute: false,
-			self_deaf: false,
-			self_mute: false,
-			self_video: false,
-			suppress: false
-		},
-		guild_id: body.guild_id || undefined,
-		user_id: this.user_id
-	} as unknown as VoiceStateUpdateEvent);
-}
-
-/*import { VoiceStateUpdateSchema } from "../schema/VoiceStateUpdateSchema";
-import { Payload, WebSocket } from "@fosscord/gateway";
 import { genVoiceToken } from "../util/SessionUtils";
 import { check } from "./instanceOf";
 import {
@@ -49,8 +12,6 @@ import {
 	VoiceState,
 	VoiceStateUpdateEvent,
 } from "@fosscord/util";
-// TODO: check if a voice server is setup
-// Notice: Bot users respect the voice channel's user limit, if set. When the voice channel is full, you will not receive the Voice State Update or Voice Server Update events in response to your own Voice State Update. Having MANAGE_CHANNELS permission bypasses this limit and allows you to join regardless of the channel being full or not.
 
 export async function onVoiceStateUpdate(this: WebSocket, data: Payload) {
 	check.call(this, VoiceStateUpdateSchema, data.d);
@@ -61,29 +22,19 @@ export async function onVoiceStateUpdate(this: WebSocket, data: Payload) {
 		voiceState = await VoiceState.findOneOrFail({
 			where: { user_id: this.user_id },
 		});
-		if (
-			voiceState.session_id !== this.session_id &&
-			body.channel_id === null
-		) {
-			//Should we also check guild_id === null?
-			//changing deaf or mute on a client that's not the one with the same session of the voicestate in the database should be ignored
+		if (voiceState.session_id !== this.session_id && body.channel_id === null) {
 			return;
 		}
 
-		//If a user change voice channel between guild we should send a left event first
-		if (
-			voiceState.guild_id !== body.guild_id &&
-			voiceState.session_id === this.session_id
-		) {
+		if (voiceState.guild_id !== body.guild_id && voiceState.session_id === this.session_id) {
 			await emitEvent({
 				event: "VOICE_STATE_UPDATE",
 				data: { ...voiceState, channel_id: null },
 				guild_id: voiceState.guild_id,
-			});
+			} as unknown as VoiceStateUpdateEvent);
 		}
 
-		//The event send by Discord's client on channel leave has both guild_id and channel_id as null
-		if (body.guild_id === null) body.guild_id = voiceState.guild_id;
+		if (body.guild_id === null || body.guild_id === undefined) body.guild_id = voiceState.guild_id;
 		voiceState.assign(body);
 	} catch (error) {
 		voiceState = new VoiceState({
@@ -95,17 +46,16 @@ export async function onVoiceStateUpdate(this: WebSocket, data: Payload) {
 		});
 	}
 
-	//TODO the member should only have these properties: hoisted_role, deaf, joined_at, mute, roles, user
-	//TODO the member.user should only have these properties: avatar, discriminator, id, username
-	//TODO this may fail
-	voiceState.member = await Member.findOneOrFail({
-		where: { id: voiceState.user_id, guild_id: voiceState.guild_id },
-		relations: ["user", "roles"],
-	});
+	if (voiceState.guild_id) {
+		voiceState.member = await Member.findOneOrFail({
+			where: { id: voiceState.user_id, guild_id: voiceState.guild_id },
+			relations: ["user", "roles"],
+		});
+	}
 
-	//If the session changed we generate a new token
-	if (voiceState.session_id !== this.session_id)
+	if (voiceState.session_id !== this.session_id || !voiceState.token) {
 		voiceState.token = genVoiceToken();
+	}
 	voiceState.session_id = this.session_id;
 
 	const { id, ...newObj } = voiceState;
@@ -116,22 +66,20 @@ export async function onVoiceStateUpdate(this: WebSocket, data: Payload) {
 			event: "VOICE_STATE_UPDATE",
 			data: newObj,
 			guild_id: voiceState.guild_id,
+			channel_id: voiceState.channel_id,
+			user_id: voiceState.user_id,
 		} as VoiceStateUpdateEvent),
 	]);
 
-	//If it's null it means that we are leaving the channel and this event is not needed
-	if (voiceState.channel_id !== null) {
-		const guild = await Guild.findOne({ id: voiceState.guild_id });
+	if (voiceState.channel_id !== null && voiceState.channel_id !== undefined) {
+		const guild = voiceState.guild_id ? await Guild.findOne({ id: voiceState.guild_id }) : undefined;
 		const regions = Config.get().regions;
-		let guildRegion: Region;
+		let guildRegion: Region | undefined;
 		if (guild && guild.region) {
-			guildRegion = regions.available.filter(
-				(r) => r.id === guild.region
-			)[0];
-		} else {
-			guildRegion = regions.available.filter(
-				(r) => r.id === regions.default
-			)[0];
+			guildRegion = regions.available.find((r) => r.id === guild.region);
+		}
+		if (!guildRegion) {
+			guildRegion = regions.available.find((r) => r.id === regions.default) || regions.available[0];
 		}
 
 		await emitEvent({
@@ -139,9 +87,11 @@ export async function onVoiceStateUpdate(this: WebSocket, data: Payload) {
 			data: {
 				token: voiceState.token,
 				guild_id: voiceState.guild_id,
+				channel_id: voiceState.channel_id,
 				endpoint: guildRegion.endpoint,
 			},
 			guild_id: voiceState.guild_id,
+			user_id: voiceState.user_id,
 		} as VoiceServerUpdateEvent);
 	}
-}*/
+}
