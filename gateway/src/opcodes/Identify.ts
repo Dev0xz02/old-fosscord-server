@@ -18,6 +18,7 @@ import {
 	PrivateSessionProjection,
 	MemberPrivateProjection,
 	PresenceUpdateEvent,
+	VoiceState,
 } from "@fosscord/util";
 import { Send } from "../util/Send";
 import { CLOSECODES, OPCODES } from "../util/Constants";
@@ -233,6 +234,23 @@ export async function onIdentify(this: WebSocket, data: Payload) {
 		premium_since: user.premium_since
 	};
 
+	const guildIds = guilds.map((g: any) => g.id);
+	const allVoiceStates = guildIds.length
+		? await VoiceState.find({ where: guildIds.map((gid: string) => ({ guild_id: gid })) })
+		: [];
+	console.log("[Gateway Identify] guildIds:", guildIds, "allVoiceStates:", allVoiceStates.length);
+	const activeVoiceStates = allVoiceStates.filter((vs: any) => vs.channel_id !== null && vs.channel_id !== undefined);
+	for (const vs of activeVoiceStates as any[]) {
+		if (vs.guild_id) {
+			const m = await Member.findOne({
+				where: { id: vs.user_id, guild_id: vs.guild_id },
+				relations: ["user", "roles"],
+			});
+			if (m) vs.member = m;
+		}
+	}
+
+	console.log("[Gateway Identify] activeVoiceStates:", JSON.stringify(activeVoiceStates));
 	const d: ReadyEventData = {
 		v: 8,
 		application,
@@ -243,7 +261,16 @@ export async function onIdentify(this: WebSocket, data: Payload) {
 			// @ts-ignore
 			x.guild_hashes = {}; // @ts-ignore
 			x.guild_scheduled_events = []; // @ts-ignore
-			x.threads = [];
+			x.threads = []; // @ts-ignore
+			x.voice_states = activeVoiceStates
+				.filter((vs: any) => vs.guild_id === x.id)
+				.map((vs: any) => {
+					const { id, token, ...rest } = vs;
+					if (rest.member && Array.isArray(rest.member.roles)) {
+						rest.member = { ...rest.member, roles: rest.member.roles.map((r: any) => r.id || r) };
+					}
+					return rest;
+				});
 			return x;
 		}),
 		guild_experiments: [], // TODO
@@ -289,7 +316,18 @@ export async function onIdentify(this: WebSocket, data: Payload) {
 	//TODO send READY_SUPPLEMENTAL
 	//TODO send GUILD_MEMBER_LIST_UPDATE
 	//TODO send SESSIONS_REPLACE
-	//TODO send VOICE_STATE_UPDATE to let the client know if another device is already connected to a voice channel
+	for (const vs of activeVoiceStates as any[]) {
+		const { id, token, ...rest } = vs;
+		if (rest.member && Array.isArray(rest.member.roles)) {
+			rest.member = { ...rest.member, roles: rest.member.roles.map((r: any) => r.id || r) };
+		}
+		await Send(this, {
+			op: OPCODES.Dispatch,
+			t: "VOICE_STATE_UPDATE",
+			s: this.sequence++,
+			d: rest,
+		});
+	}
 
 	await setupListener.call(this);
 }

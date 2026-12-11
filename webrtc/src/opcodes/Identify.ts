@@ -23,10 +23,12 @@ export async function onIdentify(this: WebRtcWebSocket, data: VoicePayload) {
 	let type: "guild-voice" | "dm-voice" | "stream" = "guild-voice";
 	let authenticated = false;
 
+	const isTokenStream = token.endsWith("_stream");
+	const lookupToken = isTokenStream ? token.slice(0, -"_stream".length) : token;
 	const voiceState = await VoiceState.findOne({
 		where: [
-			{ guild_id: server_id, user_id, token, session_id },
-			{ channel_id: server_id, user_id, token, session_id },
+			{ guild_id: server_id, user_id, token: lookupToken, session_id },
+			{ channel_id: server_id, user_id, token: lookupToken, session_id },
 		],
 	});
 
@@ -42,7 +44,9 @@ export async function onIdentify(this: WebRtcWebSocket, data: VoicePayload) {
 	this.session_id = session_id;
 	this.type = type;
 
-	const voiceRoomId = voiceState.channel_id;
+	const isStream = isTokenStream || (Array.isArray(streams) && streams.some((s: any) => s.type === "screen"));
+        if (isStream) type = "stream";
+        const voiceRoomId = isStream ? `${voiceState.channel_id}_stream` : voiceState.channel_id;
 	try {
 		this.webRtcClient = await mediaServer.join(voiceRoomId, this.user_id, this, type);
 	} catch (e) {
@@ -63,7 +67,7 @@ export async function onIdentify(this: WebRtcWebSocket, data: VoicePayload) {
 		video_ssrc: generateSsrc(),
 		rtx_ssrc: generateSsrc(),
 	};
-	this.webRtcClient.initIncomingSSRCs(generatedSsrc);
+        this.webRtcClient.initIncomingSSRCs(isStream ? {} : { audio_ssrc: generatedSsrc.audio_ssrc });
 
 	await Send(this, {
 		op: VoiceOPCodes.READY,

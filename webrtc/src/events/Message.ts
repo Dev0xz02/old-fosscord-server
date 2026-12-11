@@ -32,7 +32,7 @@ export async function onMessage(socket: WebRtcWebSocket, buffer: Buffer) {
             return;
         }
 
-        if (![VoiceOPCodes.HEARTBEAT, VoiceOPCodes.SPEAKING].includes(data.op as VoiceOPCodes)) {
+        if (data.op !== VoiceOPCodes.HEARTBEAT) {
             console.log("[WebRTC] Opcode " + VoiceOPCodes[data.op]);
         }
 
