@@ -48,7 +48,7 @@ export async function setupListener(this: WebSocket) {
 		}),
 		Recipient.find({
 			where: { user_id: this.user_id, closed: false },
-			relations: ["channel"],
+			relations: ["channel", "channel.recipients"],
 		}),
 		Relationship.find({
 			from_id: this.user_id,

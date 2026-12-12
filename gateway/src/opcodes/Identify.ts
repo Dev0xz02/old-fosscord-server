@@ -95,7 +95,7 @@ export async function onIdentify(this: WebSocket, data: Payload) {
 				status: identify.presence?.status || "online", //does the session always start as online?
 				client_info: {
 					//TODO read from identity
-					client: "desktop",
+					client: (identify.properties?.browser && !String(identify.properties.browser).toLowerCase().includes("discord") && !String(identify.properties.browser).toLowerCase().includes("electron")) ? "web" : "desktop",
 					os: identify.properties?.os,
 					version: 0,
 				},
@@ -251,7 +251,32 @@ export async function onIdentify(this: WebSocket, data: Payload) {
 	}
 
 	console.log("[Gateway Identify] activeVoiceStates:", JSON.stringify(activeVoiceStates));
-	const d: ReadyEventData = {
+	const relatedUserIds = new Set<string>();
+        for (const rel of user.relationships) relatedUserIds.add(rel.to_id);
+        for (const ch of channels as any[]) {
+                if (Array.isArray(ch?.recipients)) {
+                        for (const u of ch.recipients) {
+                                if (u?.id && u.id !== this.user_id) relatedUserIds.add(u.id);
+                        }
+                }
+        }
+        const relatedIdsArr = Array.from(relatedUserIds);
+        const relatedSessions = relatedIdsArr.length
+                ? await Session.find({
+                        where: relatedIdsArr.map((uid) => ({ user_id: uid })),
+                        select: PrivateSessionProjection,
+                  })
+                : [];
+        const initialPresences = relatedSessions
+                .filter((s) => s.status && s.status !== "offline" && s.status !== "invisible")
+                .map((s) => ({
+                        user: { id: s.user_id },
+                        status: s.status,
+                        activities: s.activities || [],
+                        client_status: { [(s.client_info?.client === "web" ? "web" : "desktop")]: s.status },
+                }));
+
+        const d: ReadyEventData = {
 		v: 8,
 		application,
 		user: privateUser,
@@ -275,7 +300,8 @@ export async function onIdentify(this: WebSocket, data: Payload) {
 		}),
 		guild_experiments: [], // TODO
 		geo_ordered_rtc_regions: [], // TODO
-		relationships: user.relationships.map((x) => x.toPublicRelationship()),
+		presences: initialPresences,
+                relationships: user.relationships.map((x) => x.toPublicRelationship()),
 		read_state: {
 			entries: read_states,
 			partial: false,
@@ -321,7 +347,7 @@ export async function onIdentify(this: WebSocket, data: Payload) {
                 d: {
                         merged_presences: {
                                 guilds: [],
-                                friends: [],
+                                friends: initialPresences,
                         },
                         merged_members: merged_members,
                         guilds: (d.guilds || []).map((g: any) => ({

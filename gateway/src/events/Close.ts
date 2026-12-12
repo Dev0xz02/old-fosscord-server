@@ -38,8 +38,8 @@ export async function Close(this: WebSocket, code: number, reason: string) {
 			data: {
 				user: await User.getPublicUser(this.user_id),
 				activities: session.activities,
-				client_status: session?.client_info,
-				status: session.status,
+				client_status: session.status === "offline" || session.status === "invisible" ? {} : { [((session.client_info as any)?.client === "web" ? "web" : "desktop")]: session.status },
+				status: session.status === "invisible" ? "offline" : session.status,
 			},
 		} as PresenceUpdateEvent);
 	}

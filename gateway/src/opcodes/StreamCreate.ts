@@ -1,3 +1,4 @@
+import { addStreamSubscriber } from "./StreamSetPaused";
 import { WebSocket, Payload } from "@fosscord/gateway";
 import { Send } from "../util/Send";
 import { Config, emitEvent, Member, VoiceState, VoiceStateUpdateEvent } from "@fosscord/util";
@@ -15,6 +16,7 @@ export async function onStreamCreate(this: WebSocket, { d }: Payload) {
     }
 
     console.log(`[Gateway] Creating stream: ${streamKey} for user ${this.user_id}`);
+    addStreamSubscriber(streamKey, this);
 
     // 1. Send STREAM_CREATE & STREAM_SERVER_UPDATE ONLY to the streamer
     await Send(this, {

@@ -1,3 +1,4 @@
+import { removeStream } from "./StreamSetPaused";
 import { WebSocket, Payload } from "@fosscord/gateway";
 import { Send } from "../util/Send";
 import { emitEvent, Member, VoiceState, VoiceStateUpdateEvent } from "@fosscord/util";
@@ -5,6 +6,7 @@ import { emitEvent, Member, VoiceState, VoiceStateUpdateEvent } from "@fosscord/
 // Opcode 19: STREAM_DELETE
 export async function onStreamDelete(this: WebSocket, { d }: Payload) {
     const streamKey = d?.stream_key || "";
+    if (streamKey) removeStream(streamKey);
     const parts = streamKey.split(":");
     const guildId = parts[1];
     const streamerId = parts[3];

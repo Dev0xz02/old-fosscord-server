@@ -1,3 +1,4 @@
+import { addStreamSubscriber, pausedStreams } from "./StreamSetPaused";
 import { WebSocket, Payload } from "@fosscord/gateway";
 import { Send } from "../util/Send";
 import { Config, VoiceState } from "@fosscord/util";
@@ -16,6 +17,7 @@ export async function onStreamWatch(this: WebSocket, { d }: Payload) {
     const endpoint = regions.available[0]?.endpoint || `${process.env.WRTC_PUBLIC_IP || "192.168.1.2"}:2004`;
 
     console.log(`[Gateway] User ${this.user_id} watching stream ${streamKey}`);
+    addStreamSubscriber(streamKey, this);
 
     await Send(this, {
         op: 0,
@@ -25,7 +27,7 @@ export async function onStreamWatch(this: WebSocket, { d }: Payload) {
             stream_key: streamKey,
             region: regions.available[0]?.id || "fosscord",
             viewer_ids: [this.user_id],
-            paused: false,
+            paused: pausedStreams.get(streamKey) ?? false,
             rtc_server_id: guildId || channelId,
         },
     });
