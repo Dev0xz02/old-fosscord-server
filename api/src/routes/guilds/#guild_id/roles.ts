@@ -1,5 +1,6 @@
 import { Request, Response, Router } from "express";
 import {
+	Guild,
 	Role,
 	getPermission,
 	Member,
@@ -15,6 +16,21 @@ import { HTTPError } from "lambert-server";
 import { route } from "@fosscord/api";
 
 const router: Router = Router();
+
+async function assertRoleHierarchy(userId: string, guildId: string, targetPosition: number) {
+	const guild = await Guild.findOneOrFail({ where: { id: guildId } });
+	if (guild.owner_id === userId) return;
+
+	const actor = await Member.findOneOrFail({
+		where: { id: userId, guild_id: guildId },
+		relations: ["roles"],
+	});
+	const highestPosition = Math.max(0, ...actor.roles.map((r) => r.position));
+	if (targetPosition >= highestPosition) {
+		throw DiscordApiErrors.MISSING_PERMISSIONS;
+	}
+}
+
 
 export interface RoleModifySchema {
 	name?: string;
@@ -85,6 +101,8 @@ router.delete("/:role_id", route({ permission: "MANAGE_ROLES" }), async (req: Re
 	const guild_id = req.params.guild_id;
 	const { role_id } = req.params;
 	if (role_id === guild_id) throw new HTTPError("You can't delete the @everyone role");
+	const targetRole = await Role.findOneOrFail({ where: { id: role_id, guild_id } });
+	await assertRoleHierarchy(req.user_id, guild_id, targetRole.position);
 
 	await Promise.all([
 		Role.delete({
@@ -104,11 +122,12 @@ router.delete("/:role_id", route({ permission: "MANAGE_ROLES" }), async (req: Re
 	res.sendStatus(204);
 });
 
-// TODO: check role hierarchy
-
 router.patch("/:role_id", route({ body: "RoleModifySchema", permission: "MANAGE_ROLES" }), async (req: Request, res: Response) => {
 	const { role_id, guild_id } = req.params;
 	const body = req.body as RoleModifySchema;
+	const existingRole = await Role.findOneOrFail({ where: { id: role_id, guild_id } });
+	await assertRoleHierarchy(req.user_id, guild_id, existingRole.position);
+	if (body.position !== undefined) await assertRoleHierarchy(req.user_id, guild_id, body.position);
 
 	if (body.icon) body.icon = await handleFile(`/role-icons/${role_id}`, body.icon as string);
 
@@ -140,6 +159,11 @@ router.patch("/", route({ body: "RolePositionUpdateSchema" }), async (req: Reque
 
 	const perms = await getPermission(req.user_id, guild_id);
 	perms.hasThrow("MANAGE_ROLES");
+	for (const item of body) {
+		const r = await Role.findOneOrFail({ where: { id: item.id, guild_id } });
+		await assertRoleHierarchy(req.user_id, guild_id, r.position);
+		await assertRoleHierarchy(req.user_id, guild_id, item.position);
+	}
 
 	await Promise.all(body.map(async (x) => Role.update({ guild_id, id: x.id }, { position: x.position })));
 
@@ -174,6 +198,8 @@ router.patch("/:role_id/members", route({ permission: "MANAGE_ROLES" }), async (
 
 router.put("/:role_id/members/:member_id", route({ permission: "MANAGE_ROLES" }), async (req: Request, res: Response) => {
 	const { guild_id, role_id, member_id } = req.params;
+	const targetRole = await Role.findOneOrFail({ where: { id: role_id, guild_id } });
+	await assertRoleHierarchy(req.user_id, guild_id, targetRole.position);
 
 	await Member.addRole(member_id, guild_id, role_id);
 
@@ -182,6 +208,8 @@ router.put("/:role_id/members/:member_id", route({ permission: "MANAGE_ROLES" })
 
 router.delete("/:role_id/members/:member_id", route({ permission: "MANAGE_ROLES" }), async (req: Request, res: Response) => {
 	const { guild_id, role_id, member_id } = req.params;
+	const targetRole = await Role.findOneOrFail({ where: { id: role_id, guild_id } });
+	await assertRoleHierarchy(req.user_id, guild_id, targetRole.position);
 
 	await Member.removeRole(member_id, guild_id, role_id);
 

@@ -1,3 +1,6 @@
+import { URL } from "url";
+import { Attachment } from "./Attachment";
+import { deleteFile } from "../util/cdn";
 import { Column, Entity, JoinColumn, ManyToOne, OneToMany, RelationId } from "typeorm";
 import { BaseClass } from "./BaseClass";
 import { Guild } from "./Guild";
@@ -334,10 +337,28 @@ export class Channel extends BaseClass {
 	}
 
 	static async deleteChannel(channel: Channel) {
-		await Message.delete({ channel_id: channel.id }); //TODO we should also delete the attachments from the cdn but to do that we need to move cdn.ts in util
-		//TODO before deleting the channel we should check and delete other relations
-		await Channel.delete({ id: channel.id });
-	}
+                try {
+                        const attachments = await Attachment.createQueryBuilder("attachment")
+                                .innerJoin("attachment.message", "message", "message.channel_id = :channelId", { channelId: channel.id })
+                                .getMany();
+                        await Promise.all(
+                                attachments.map((att) => {
+                                        try {
+                                                return deleteFile(new URL(att.url).pathname);
+                                        } catch (e) {
+                                                return Promise.resolve();
+                                        }
+                                })
+                        );
+                } catch (e) {
+                        console.error("[Channel] Error cleaning up attachment files:", e);
+                }
+
+                await Message.delete({ channel_id: channel.id });
+                await ReadState.delete({ channel_id: channel.id });
+                await VoiceState.delete({ channel_id: channel.id });
+                await Channel.delete({ id: channel.id });
+        }
 
 	isDm() {
 		return this.type === ChannelType.DM || this.type === ChannelType.GROUP_DM;

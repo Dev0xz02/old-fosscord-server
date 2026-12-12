@@ -1,4 +1,6 @@
 import {
+	DiscordApiErrors,
+	Guild,
 	Channel,
 	ChannelPermissionOverwrite,
 	ChannelPermissionOverwriteType,
@@ -14,6 +16,27 @@ import { HTTPError } from "lambert-server";
 import { route } from "@fosscord/api";
 const router: Router = Router();
 
+async function assertOverwriteHierarchy(userId: string, guildId: string, overwriteId: string) {
+        const guild = await Guild.findOneOrFail({ where: { id: guildId } });
+        if (guild.owner_id === userId) return;
+
+        const actor = await Member.findOneOrFail({ where: { id: userId, guild_id: guildId }, relations: ["roles"] });
+        const actorHighest = Math.max(0, ...actor.roles.map((r) => r.position));
+
+        const targetRole = await Role.findOne({ where: { id: overwriteId, guild_id: guildId } });
+        if (targetRole) {
+                if (targetRole.position >= actorHighest) throw DiscordApiErrors.MISSING_PERMISSIONS;
+                return;
+        }
+
+        const targetMember = await Member.findOne({ where: { id: overwriteId, guild_id: guildId }, relations: ["roles"] });
+        if (targetMember) {
+                const targetHighest = Math.max(0, ...targetMember.roles.map((r) => r.position));
+                if (targetHighest >= actorHighest) throw DiscordApiErrors.MISSING_PERMISSIONS;
+        }
+}
+
+
 // TODO: Only permissions your bot has in the guild or channel can be allowed/denied (unless your bot has a MANAGE_ROLES overwrite in the channel)
 
 export interface ChannelPermissionOverwriteSchema extends ChannelPermissionOverwrite {}
@@ -27,6 +50,7 @@ router.put(
 
 		var channel = await Channel.findOneOrFail({ id: channel_id });
 		if (!channel.guild_id) throw new HTTPError("Channel not found", 404);
+		await assertOverwriteHierarchy(req.user_id, channel.guild_id, overwrite_id);
 
 		if (body.type === 0) {
 			if (!(await Role.count({ id: overwrite_id }))) throw new HTTPError("role not found", 404);
@@ -60,14 +84,14 @@ router.put(
 	}
 );
 
-// TODO: check permission hierarchy
 router.delete("/:overwrite_id", route({ permission: "MANAGE_ROLES" }), async (req: Request, res: Response) => {
 	const { channel_id, overwrite_id } = req.params;
 
 	const channel = await Channel.findOneOrFail({ id: channel_id });
 	if (!channel.guild_id) throw new HTTPError("Channel not found", 404);
+        await assertOverwriteHierarchy(req.user_id, channel.guild_id, overwrite_id);
 
-	channel.permission_overwrites = channel.permission_overwrites!.filter((x) => x.id === overwrite_id);
+	channel.permission_overwrites = channel.permission_overwrites!.filter((x) => x.id !== overwrite_id);
 
 	await Promise.all([
 		channel.save(),

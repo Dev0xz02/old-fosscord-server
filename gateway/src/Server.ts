@@ -57,6 +57,11 @@ export class Server {
 	}
 
 	async stop() {
+		if (this.ws && this.ws.clients) {
+			for (const client of this.ws.clients) {
+				try { client.send(JSON.stringify({ op: 7, d: null })); } catch (e) {}
+			}
+		}
 		closeDatabase();
 		this.server.close();
 	}

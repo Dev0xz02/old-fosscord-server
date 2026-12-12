@@ -1,3 +1,6 @@
+import { onVoiceServerPing } from "./VoiceServerPing";
+import { onStreamPing } from "./StreamPing";
+import { onStreamSetPaused } from "./StreamSetPaused";
 import { WebSocket, Payload } from "@fosscord/gateway";
 import { onHeartbeat } from "./Heartbeat";
 import { onIdentify } from "./Identify";
@@ -17,7 +20,7 @@ export default {
         2: onIdentify,
         3: onPresenceUpdate,
         4: onVoiceStateUpdate,
-        // 5: Voice Server Ping
+        5: onVoiceServerPing,
         6: onResume,
         // 7: Reconnect
         8: onRequestGuildMembers,
@@ -28,6 +31,6 @@ export default {
         18: onStreamCreate,
         19: onStreamDelete,
         20: onStreamWatch,
-        21: function(this: WebSocket) { /* STREAM_PING */ },
-        22: function(this: WebSocket) { /* STREAM_SET_PAUSED */ },
+        21: onStreamPing,
+        22: onStreamSetPaused,
 };

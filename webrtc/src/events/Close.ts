@@ -17,5 +17,7 @@ export async function onClose(socket: WebRtcWebSocket, code: number, reason: Buf
 		}
 	}
 
-	socket.rawSocket.removeAllListeners();
+	try { if (socket.webRtcClient) mediaServer.onClientClose(socket.webRtcClient); } catch (e) {}
+        socket.webRtcClient = undefined;
+        socket.rawSocket.removeAllListeners();
 }

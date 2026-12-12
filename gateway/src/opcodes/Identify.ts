@@ -313,9 +313,41 @@ export async function onIdentify(this: WebSocket, data: Payload) {
 		d,
 	});
 
-	//TODO send READY_SUPPLEMENTAL
-	//TODO send GUILD_MEMBER_LIST_UPDATE
-	//TODO send SESSIONS_REPLACE
+        // Dispatch READY_SUPPLEMENTAL
+        await Send(this, {
+                op: OPCODES.Dispatch,
+                t: "READY_SUPPLEMENTAL",
+                s: this.sequence++,
+                d: {
+                        merged_presences: {
+                                guilds: [],
+                                friends: [],
+                        },
+                        merged_members: merged_members,
+                        guilds: (d.guilds || []).map((g: any) => ({
+                                id: g.id,
+                                voice_states: g.voice_states || [],
+                                embedded_activities: [],
+                        })),
+                        lazy_private_channels: [],
+                        disclose: ["eula"],
+                },
+        });
+
+        // Dispatch SESSIONS_REPLACE
+        const allUserSessions = await Session.find({ where: { user_id: this.user_id } });
+        await Send(this, {
+                op: OPCODES.Dispatch,
+                t: "SESSIONS_REPLACE",
+                s: this.sequence++,
+                d: allUserSessions.map((s: any) => ({
+                        session_id: s.session_id,
+                        status: s.status,
+                        activities: s.activities || [],
+                        client_info: s.client_info || { os: "unknown", client: "unknown", version: 0 },
+                        active: s.session_id === this.session_id,
+                })),
+        });
 	for (const vs of activeVoiceStates as any[]) {
 		const { id, token, ...rest } = vs;
 		if (rest.member && Array.isArray(rest.member.roles)) {

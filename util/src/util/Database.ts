@@ -59,6 +59,12 @@ export function initDatabase(): Promise<Connection> {
 			}
 		}
 		await connection.runMigrations();
+		try {
+			await connection.createQueryBuilder().delete().from("sessions").execute();
+			console.log("[Database] Cleared ghost sessions on startup");
+		} catch (e) {
+			console.error("[Database] Failed to clear ghost sessions:", e);
+		}
 		console.log(`[Database] ${green("connected")}`);
 	});
 

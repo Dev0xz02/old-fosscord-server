@@ -22,6 +22,8 @@ import { onHeartbeat } from "./Heartbeat";
 import { onIdentify } from "./Identify";
 import { onSelectProtocol } from "./SelectProtocol";
 import { onSpeaking } from "./Speaking";
+import { onClientDisconnect } from "./ClientDisconnect";
+import { onResume } from "./Resume";
 import { onVideo } from "./Video";
 
 export type OPCodeHandler = (this: WebRtcWebSocket, data: VoicePayload) => Promise<void>;
@@ -33,4 +35,7 @@ export default {
     [VoiceOPCodes.VIDEO]: onVideo,
     [VoiceOPCodes.SPEAKING]: onSpeaking,
     [VoiceOPCodes.SELECT_PROTOCOL]: onSelectProtocol,
+    [VoiceOPCodes.RESUME]: onResume,
+    [VoiceOPCodes.CLIENT_DISCONNECT]: onClientDisconnect,
+    [14]: onClientDisconnect,
 } as { [key: number]: OPCodeHandler };
