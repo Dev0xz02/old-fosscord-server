@@ -9,6 +9,6 @@ files/
 config.json
 
 .vscode/settings.json
-api/assets/plugins/*.js
+# api/assets/plugins/*.js
 start.bat 
 bundle/fake_billing.json
