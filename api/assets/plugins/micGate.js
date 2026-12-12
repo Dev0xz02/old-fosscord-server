@@ -1,6 +1,41 @@
 (() => {
     const TAIL_HOLD_MS = 250;
 
+    // ---------------------------------------------------------
+    // 1. Native WebRTC SDP Munger: Kill TWCC starvation & lock 4Mbps
+    // ---------------------------------------------------------
+    if (!window.__webrtcSdpMunged) {
+        window.__webrtcSdpMunged = true;
+        const origSetRemoteDescription = RTCPeerConnection.prototype.setRemoteDescription;
+        RTCPeerConnection.prototype.setRemoteDescription = function (desc) {
+            if (desc && typeof desc.sdp === "string") {
+                let sdp = desc.sdp;
+                // Strip TWCC completely so Chromium uses REMB/NACK
+                sdp = sdp.replace(/a=rtcp-fb:\d+ transport-cc[^\r\n]*\r?\n/g, "");
+                sdp = sdp.replace(/a=extmap:\d+ http:\/\/www\.ietf\.org\/id\/draft-holmer-rmcat-transport-wide-cc-extensions-01[^\r\n]*\r?\n/g, "");
+
+                // Ensure goog-remb is enabled on video
+                if (sdp.includes("H264/90000") && !sdp.includes("goog-remb")) {
+                    sdp = sdp.replace(/(a=rtpmap:(\d+) H264\/90000[^\r\n]*\r?\n)/g, "$1a=rtcp-fb:$2 goog-remb\r\n");
+                }
+
+                // Inject 4 Mbps bandwidth on all video sections
+                sdp = sdp.replace(/(m=video[^\r\n]*\r?\n)/g, "$1b=AS:4000\r\nb=TIAS:4000000\r\n");
+
+                try {
+                    desc = new RTCSessionDescription({ type: desc.type, sdp: sdp });
+                } catch (_) {
+                    desc.sdp = sdp;
+                }
+            }
+            return origSetRemoteDescription.call(this, desc);
+        };
+        console.log("[MicGate] Hooked RTCPeerConnection.prototype.setRemoteDescription for 4Mbps REMB");
+    }
+
+    // ---------------------------------------------------------
+    // 2. Discord Web Audio/Voice & Quality Hooks
+    // ---------------------------------------------------------
     function getWebpackRequire() {
         let wp;
         const id = "__micGate_" + Date.now() + "_" + Math.floor(Math.random() * 1e6);
@@ -202,7 +237,50 @@
             return res;
         };
 
-        console.log("[MicGate] Patched WebRTC Connection to emit speaking from op:5");
+        function configureVideoSenders(pc) {
+            if (!pc || !pc.getSenders) return;
+            for (const s of pc.getSenders()) {
+                if (s.track && s.track.kind === "video") {
+                    s.track.contentHint = "motion";
+                    try {
+                        const p = s.getParameters();
+                        let changed = false;
+                        if (p.degradationPreference !== "maintain-resolution") {
+                            p.degradationPreference = "maintain-resolution";
+                            changed = true;
+                        }
+                        if (p.encodings && p.encodings[0]) {
+                            if (p.encodings[0].scaleResolutionDownBy !== 1.0) {
+                                p.encodings[0].scaleResolutionDownBy = 1.0;
+                                changed = true;
+                            }
+                            if (p.encodings[0].maxBitrate !== 4000000) {
+                                p.encodings[0].maxBitrate = 4000000;
+                                changed = true;
+                            }
+                            if (p.encodings[0].maxFramerate !== 30) {
+                                p.encodings[0].maxFramerate = 30;
+                                changed = true;
+                            }
+                        }
+                        if (changed) s.setParameters(p).catch(() => {});
+                    } catch (_) {}
+                }
+            }
+        }
+
+        const origSetStream = Connection.prototype.setStream;
+        if (typeof origSetStream === "function") {
+            Connection.prototype.setStream = function () {
+                const res = origSetStream.apply(this, arguments);
+                setTimeout(() => configureVideoSenders(this.pc), 100);
+                setTimeout(() => configureVideoSenders(this.pc), 500);
+                setTimeout(() => configureVideoSenders(this.pc), 1500);
+                return res;
+            };
+        }
+
+        console.log("[MicGate] Patched WebRTC Connection for op:5 and 30fps HD screen video");
     }
 
     const timer = setInterval(() => {

@@ -17,11 +17,20 @@ export async function onSelectProtocol(this: WebRtcWebSocket, payload: VoicePayl
 
 	const response = await mediaServer.onOffer(this.webRtcClient, data.sdp!, data.codecs ?? []);
 
+	// Clean SDP: strip transport-cc so Chromium uses REMB, and inject 4Mbps bit budget
+	let cleanSdp = (response.sdp || "")
+		.replace(/a=rtcp-fb:\d+ transport-cc[\r\n]+/g, "")
+		.replace(/a=extmap:\d+ http:\/\/www\.ietf\.org\/id\/draft-holmer-rmcat-transport-wide-cc-extensions-01[\r\n]+/g, "");
+
+	if (cleanSdp.includes("m=video")) {
+		cleanSdp = cleanSdp.replace(/(m=video[^\r\n]*[\r\n]+)/, "$1b=AS:4000\r\nb=TIAS:4000000\r\n");
+	}
+
 	await Send(this, {
 		op: VoiceOPCodes.SESSION_DESCRIPTION,
 		d: {
 			video_codec: response.selectedVideoCodec,
-			sdp: response.sdp,
+			sdp: cleanSdp,
 			media_session_id: this.session_id,
 			audio_codec: "opus",
 		},

@@ -87,6 +87,21 @@ if (!content.includes("updateSDP renegotiation invoked")) {
     console.log("[patch-pion] Applied updateSDP patch!");
 }
 
+
+// 4. Disable TWCC on video/audio so Chromium uses REMB/NACK instead of decaying to 30kbps
+if (!content.includes("/* twcc disabled */")) {
+    content = content.replace(
+        "if (transportWideCcHeaderId > -1) {\n            videoMedia.addExtension(transportWideCcHeaderId, \"http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\");\n        }",
+        "/* twcc disabled */"
+    );
+    content = content.replace(
+        "if (transportWideCcHeaderId > -1) {\n                audioMedia.addExtension(transportWideCcHeaderId, \"http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\");\n            }",
+        "/* twcc disabled */"
+    );
+    changed = true;
+    console.log("[patch-pion] Disabled TWCC in favor of REMB!");
+}
+
 if (changed) {
     fs.writeFileSync(file, content);
 } else {
