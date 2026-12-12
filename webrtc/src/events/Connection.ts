@@ -33,6 +33,7 @@ export async function Connection(this: WS.Server, rawSocket: WS, request: Incomi
 			op: VoiceOPCodes.HELLO,
 			d: {
 				heartbeat_interval: 1000 * 30,
+                                v: socket.version,
 			},
 		});
 	} catch (error) {

@@ -1,13 +1,5 @@
 
-async function getChannelBitrate(voiceRoomId: string): Promise<number> {
-    try {
-        const rawId = voiceRoomId.includes("-") ? voiceRoomId.split("-")[0] : voiceRoomId;
-        const channel = await Channel.findOne({ where: [{ id: rawId }, { id: voiceRoomId }] });
-        if (channel && channel.bitrate) return channel.bitrate;
-    } catch (e) {}
-    return 2500000;
-}
-import { Channel } from "@fosscord/util";
+
 import type { WebRtcClient } from "@spacebarchat/spacebar-webrtc-types";
 import {
         mediaServer,
@@ -46,7 +38,7 @@ export async function onVideo(this: WebRtcWebSocket, payload: VoicePayload) {
         console.log("[WebRTC] VIDEO payload:", JSON.stringify(d));
         const stream = d.streams?.find((element) => element.active || (element.ssrc && element.ssrc !== 0)) || d.streams?.[0];
         const clientsThatNeedUpdate = new Set<WebRtcClient<WebRtcWebSocket>>();
-        const targetBitrate = await getChannelBitrate(voiceRoomId);
+        
         const wantsToProduceAudio = d.audio_ssrc !== 0;
 
         const videoSSRC = d.video_ssrc || stream?.ssrc || 0;
@@ -171,7 +163,7 @@ export async function onVideo(this: WebRtcWebSocket, payload: VoicePayload) {
                                                         active: true,
                                                         quality: 100,
                                                         rtx_ssrc: ssrcs.rtx_ssrc ?? rtxSSRC,
-                                                        max_bitrate: targetBitrate,
+                                                        max_bitrate: 2500000,
                                                         max_framerate: 20,
                                                         max_resolution: {
                                                                 type: "fixed",
@@ -190,7 +182,7 @@ export async function subscribeToProducers(this: WebRtcWebSocket): Promise<void>
         if (!this.webRtcClient || !this.webRtcClient.webrtcConnected) return;
 
         const clients = mediaServer.getClientsForRtcServer<any>(this.webRtcClient.voiceRoomId);
-        const targetBitrate = await getChannelBitrate(this.webRtcClient.voiceRoomId);
+        
 
         await Promise.all(
                 Array.from(clients).map(async (client) => {
@@ -234,7 +226,7 @@ export async function subscribeToProducers(this: WebRtcWebSocket): Promise<void>
                                                                 active: client.isProducingVideo(),
                                                                 quality: 100,
                                                                 rtx_ssrc: (ssrcs.rtx_ssrc && ssrcs.rtx_ssrc !== 10) ? ssrcs.rtx_ssrc : 0,
-                                                                max_bitrate: targetBitrate,
+                                                                max_bitrate: 2500000,
                                                                 max_framerate: 20,
                                                                 max_resolution: {
                                                                         type: "fixed",
@@ -281,7 +273,7 @@ export async function subscribeToProducers(this: WebRtcWebSocket): Promise<void>
                                                                 active: this.webRtcClient!.isProducingVideo(),
                                                                 quality: 100,
                                                                 rtx_ssrc: (ssrcs.rtx_ssrc && ssrcs.rtx_ssrc !== 10) ? ssrcs.rtx_ssrc : 0,
-                                                                max_bitrate: targetBitrate,
+                                                                max_bitrate: 2500000,
                                                                 max_framerate: 20,
                                                                 max_resolution: {
                                                                         type: "fixed",
